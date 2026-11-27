@@ -178,15 +178,24 @@ async function main() {
 
   step("POST /token with a wrong code_verifier is refused");
   try {
+    // Fresh code: reusing the exchanged one would revoke the grant behind `token`.
+    const authRes = await fetch(`${BASE}/authorize`, {
+      method: "POST",
+      body: new URLSearchParams({ auth: authBlob, passphrase: PASS, op_key: OP_KEY, gitea_token: GT_TOKEN }),
+      redirect: "manual",
+    });
+    if (authRes.status !== 302) { throw new Error(`no redirect for the fresh code (HTTP ${authRes.status})`); }
+    const freshCode = new URL(authRes.headers.get("location")).searchParams.get("code");
+    if (!freshCode) { throw new Error("no fresh code in the redirect"); }
     const r = await fetch(`${BASE}/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "authorization_code",
-        code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: b64url(randomBytes(48)),
+        code: freshCode, redirect_uri: REDIRECT, client_id: clientId, code_verifier: b64url(randomBytes(48)),
       }),
     });
-    if (r.ok) { throw new Error("a replayed code with a bad verifier was accepted"); }
+    if (r.ok) { throw new Error("a fresh code with a bad verifier was accepted"); }
     pass(`HTTP ${r.status}`);
   } catch (e) { fail(e.message); }
 

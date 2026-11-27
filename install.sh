@@ -3,7 +3,6 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OP_URL="https://pm.ta3leem.dev"
 GITEA_URL="https://gitea.ta3leem.dev"
-GITEA_TOOLS="get_me,list_pull_requests,pull_request_read,list_issues,issue_read,search_issues,search_repos,list_my_repos,get_file_contents,list_branches,list_commits,get_commit,notification_read"
 
 echo "== ta3leem MCP installer (gitea + openproject, read-only) =="
 echo
@@ -27,8 +26,10 @@ echo "Get your OWN tokens (never reuse a teammate's):"
 echo "  Gitea:       $GITEA_URL -> Settings -> Applications -> Generate Token"
 echo "  OpenProject: $OP_URL -> My Account -> Access tokens -> API"
 echo
-read -rp "Gitea token: " GT
-read -rp "OpenProject API key: " OP
+read -rsp "Gitea token: " GT
+echo
+read -rsp "OpenProject API key: " OP
+echo
 # Windows clipboards paste a trailing CR that read -r keeps; it would be baked
 # into the registered command and surface later as a bogus "bad token" error.
 GT="$(printf '%s' "$GT" | tr -d '\r\n \t')"

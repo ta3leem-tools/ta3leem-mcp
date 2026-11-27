@@ -48,6 +48,9 @@ function fail(id: unknown, code: number, message: string): Json {
 }
 
 async function handleOne(req: Json, tools: Tool[], ctx: ToolCtx): Promise<Json | null> {
+  if (req === null || typeof req !== "object" || Array.isArray(req)) {
+    return fail(null, -32600, "Invalid Request");
+  }
   // A notification has no id and gets no reply.
   if (req.id === undefined) { return null; }
 

@@ -9,6 +9,7 @@
  */
 
 import { type Tool, type ToolCtx, ist, b64 } from "./types";
+import { posInt, readBytesCapped } from "./gitea";
 
 async function opGet(
   ctx: ToolCtx,
@@ -217,7 +218,7 @@ export const openprojectTools: Tool[] = [
   {
     name: "search_work_packages",
     title: "Search Tickets",
-    description: "Search work packages by free-text subject and/or filters. Returns newest first.",
+    description: "Search work packages by free-text subject and/or filters. Returns most recently updated first unless sort is set.",
     inputSchema: {
       type: "object",
       properties: {
@@ -229,7 +230,7 @@ export const openprojectTools: Tool[] = [
         updated_since: { type: "string", description: "Only WPs updated on/after this date (YYYY-MM-DD)" },
         updated_until: { type: "string", description: "Only WPs updated on/before this date (YYYY-MM-DD, inclusive). Default: today" },
         page_size: { type: "number", description: "Max results, default 20" },
-        sort: { type: "string", enum: ["newest", "oldest"], description: "Sort by createdAt. Default: newest" },
+        sort: { type: "string", enum: ["newest", "oldest"], description: "Sort by createdAt: newest or oldest. Default when omitted: most recently updated first" },
         offset: { type: "number", description: "1-based page number for pagination (use with page_size to page past the first batch)" },
       },
       additionalProperties: false,
@@ -250,7 +251,7 @@ export const openprojectTools: Tool[] = [
         }
         filters.push({ assignee: { operator: "=", values: [String(found[0].id)] } });
       }
-      if (a.updated_since) {
+      if (a.updated_since || a.updated_until) {
         // Server-TZ trap: "<>d" with today's date as the upper bound EXCLUDES
         // today's updates. Always push the upper bound one day past the
         // inclusive end date.
@@ -259,10 +260,10 @@ export const openprojectTools: Tool[] = [
         const d = new Date(end + "T00:00:00Z");
         d.setUTCDate(d.getUTCDate() + 1);
         const upper = d.toISOString().slice(0, 10);
-        filters.push({ updatedAt: { operator: "<>d", values: [a.updated_since, upper] } });
+        filters.push({ updatedAt: { operator: "<>d", values: [a.updated_since || "1970-01-01", upper] } });
       }
-      const path = a.project_id
-        ? `/api/v3/projects/${a.project_id}/work_packages`
+      const path = a.project_id != null && a.project_id !== ""
+        ? `/api/v3/projects/${posInt(a.project_id, "project_id")}/work_packages`
         : "/api/v3/work_packages";
       const data = await opGet(ctx, path, {
         filters: JSON.stringify(filters),
@@ -287,9 +288,10 @@ export const openprojectTools: Tool[] = [
       additionalProperties: false,
     },
     async run(a, ctx) {
+      const id = posInt(a.id, "id");
       const [wp, links] = await Promise.all([
-        opGet(ctx, `/api/v3/work_packages/${a.id}`),
-        wpLinks(ctx, a.id),
+        opGet(ctx, `/api/v3/work_packages/${id}`),
+        wpLinks(ctx, id),
       ]);
       return { ...wpSummary(wp), ...links };
     },
@@ -310,7 +312,7 @@ export const openprojectTools: Tool[] = [
       additionalProperties: false,
     },
     async run(a, ctx) {
-      const data = await opGet(ctx, `/api/v3/work_packages/${a.id}/activities`);
+      const data = await opGet(ctx, `/api/v3/work_packages/${posInt(a.id, "id")}/activities`);
       const from = a.offset || 0;
       const all: any[] = data._embedded.elements;
       const slice = a.limit ? all.slice(from, from + a.limit) : all.slice(from);
@@ -353,7 +355,7 @@ export const openprojectTools: Tool[] = [
       additionalProperties: false,
     },
     async run(a, ctx) {
-      const data = await opGet(ctx, `/api/v3/work_packages/${a.id}/attachments`);
+      const data = await opGet(ctx, `/api/v3/work_packages/${posInt(a.id, "id")}/attachments`);
       return data._embedded.elements.map((att: any) => ({
         id: att.id,
         fileName: att.fileName,
@@ -383,7 +385,8 @@ export const openprojectTools: Tool[] = [
       additionalProperties: false,
     },
     async run(a, ctx) {
-      const att = await opGet(ctx, `/api/v3/attachments/${a.id}`);
+      const attId = posInt(a.id, "id");
+      const att = await opGet(ctx, `/api/v3/attachments/${attId}`);
       const downloadUrl = att._links?.staticDownloadLocation?.href
         || att._links?.downloadLocation?.href;
       if (!downloadUrl) { throw new Error("No download URL found for attachment " + a.id); }
@@ -403,30 +406,47 @@ export const openprojectTools: Tool[] = [
           }
         : {};
 
-      const res = await fetch(absoluteUrl, { method: "GET", headers, signal: AbortSignal.timeout(60000) });
+      // Redirects are followed by hand (one hop) so credentials never reach another origin.
+      const signal = AbortSignal.timeout(60000);
+      let res = await fetch(absoluteUrl, { method: "GET", headers, redirect: "manual", signal });
+      const location = res.headers.get("location");
+      if (res.status >= 300 && res.status < 400 && location) {
+        await res.body?.cancel();
+        const next = new URL(location, absoluteUrl).toString();
+        const nextHeaders: Record<string, string> = sameOrigin(next, ctx.openprojectUrl)
+          ? {
+              Authorization: "Basic " + b64("apikey:" + ctx.openprojectKey),
+              ...ctx.openprojectAccessHeaders,
+            }
+          : {};
+        res = await fetch(next, { method: "GET", headers: nextHeaders, redirect: "manual", signal });
+      }
       if (!res.ok) {
         const body = await res.text();
         throw new Error(`Download failed ${res.status}: ${body.slice(0, 300)}`);
       }
 
-      const buf = await res.arrayBuffer();
       const MAX = 4 * 1024 * 1024;
-      if (buf.byteLength > MAX) {
-        throw new Error(
-          `Attachment ${a.id} is ${buf.byteLength} bytes, over the 4 MB inline cap. ` +
-          "Open its downloadUrl from get_work_package_attachments instead.",
-        );
+      const tooBig = () => new Error(
+        `Attachment ${attId} is over the 4 MB inline cap. ` +
+        "Open its downloadUrl from get_work_package_attachments instead.",
+      );
+      if (Number(res.headers.get("content-length")) > MAX) {
+        await res.body?.cancel();
+        throw tooBig();
       }
+      const bytes = await readBytesCapped(res, MAX);
+      if (!bytes) { throw tooBig(); }
       const ext = a.filename.includes(".")
         ? String(a.filename.split(".").pop()).toLowerCase()
         : "bin";
       return {
-        id: a.id,
+        id: attId,
         fileName: a.filename,
         extension: ext,
         contentType: att.contentType,
-        size: buf.byteLength,
-        base64: bytesToBase64(new Uint8Array(buf)),
+        size: bytes.byteLength,
+        base64: bytesToBase64(bytes),
       };
     },
   },

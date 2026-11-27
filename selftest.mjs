@@ -54,6 +54,7 @@ const r = seen.get(3);
 if (!r) fail(`no answer from '${tool}'`);
 if (r.error) fail(`${tool} -> ${JSON.stringify(r.error).slice(0, 200)}`);
 const text = (r.result?.content ?? []).map((c) => c.text ?? "").join("");
+if (r.result?.isError === true) fail(`${tool} returned isError: ${text.trim().replace(/\s+/g, " ").slice(0, 200)}`);
 if (/error|expired|unauthor|forbidden|invalid/i.test(text.slice(0, 300))) {
   fail(text.trim().replace(/\s+/g, " ").slice(0, 220));
 }

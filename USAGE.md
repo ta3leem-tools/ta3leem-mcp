@@ -67,6 +67,9 @@ Two traps worth knowing:
 
 ## Daily report
 
+The examples below use `/ta3leem-report`, the command name on the clone route.
+On the plugin route it is `/ta3leem:ta3leem-report`.
+
     /ta3leem-report
 
 Builds your daily work report by cross-referencing what you did in OpenProject
@@ -107,7 +110,9 @@ Then restart Claude Code. To check both servers are alive:
     claude mcp list
 
 Gitea failing instead usually means your token was revoked or expired.
-Regenerate it and re-run `./ta3leem-mcp/install.sh`, it is safe to run again.
+Regenerate it and update it: on the plugin route run
+`/plugin configure ta3leem@ta3leem-mcp` in Claude Code, on the clone route re-run
+`./ta3leem-mcp/install.sh`, which is safe to run again.
 
 ## What Claude can see
 

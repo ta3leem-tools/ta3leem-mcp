@@ -3,3 +3,4 @@
 .last-update-check
 .wrangler/
 bin/
+__pycache__/

@@ -208,11 +208,27 @@ ul{margin:8px 0 0;padding-left:18px}
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
+const TRUSTED_REDIRECT_HOSTS = ["claude.ai", "claude.com"];
+
+function isTrustedRedirectHost(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1"
+    || TRUSTED_REDIRECT_HOSTS.some((d) => host === d || host.endsWith("." + d));
+}
+
+function redirectHost(redirectUri: string): string {
+  try { return new URL(redirectUri).hostname.toLowerCase(); } catch { return ""; }
+}
+
 function consentForm(auth: AuthRequest, clientName: string, error?: string): Response {
   const blob = btoa(JSON.stringify(auth));
+  const host = redirectHost(auth.redirectUri);
   return page("Connect ta3leem", `
 <h1>Connect ta3leem</h1>
 <p class="sub">${esc(clientName)} is asking to read OpenProject and Gitea as you.</p>
+<div class="note">Client name: <code>${esc(clientName)}</code><br>
+Client id: <code>${esc(auth.clientId)}</code><br>
+Sends the authorization code to: <code>${esc(host || auth.redirectUri)}</code></div>
+${isTrustedRedirectHost(host) ? "" : `<p class="err">Stop unless you started this sign-in yourself from that app.</p>`}
 ${error ? `<p class="err">${esc(error)}</p>` : ""}
 <form method="POST">
 <input type="hidden" name="auth" value="${esc(blob)}">

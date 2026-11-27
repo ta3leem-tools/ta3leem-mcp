@@ -15,8 +15,20 @@ cd "$HERE" || exit 1
 CONFIG="wrangler.jsonc"
 PLACEHOLDER="REPLACE_WITH_KV_NAMESPACE_ID"
 
+ROTATE=0
+for arg in "$@"; do
+  case "$arg" in
+    --rotate-passphrase) ROTATE=1 ;;
+    *) printf 'Unknown option: %s\nUsage: ./deploy.sh [--rotate-passphrase]\n' "$arg"; exit 1 ;;
+  esac
+done
+
 step() { printf '\n== %s\n' "$1"; }
 die() { printf '\n%s\n' "$1"; exit 1; }
+# stdin: JSON array. Exit 0 if an element has .$1 == $2, 1 if none, 2 if not a JSON array.
+json_has() {
+  node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let a;try{a=JSON.parse(s)}catch(e){process.exit(2)}if(!Array.isArray(a))process.exit(2);process.exit(a.some(o=>o&&o[process.argv[1]]===process.argv[2])?0:1)})' "$1" "$2"
+}
 
 # --- 1. prerequisites -------------------------------------------------------
 
@@ -67,7 +79,31 @@ echo "  ok    logged in as $account"
 # --- 2. KV namespace for OAuth grants ---------------------------------------
 
 step "KV namespace for OAuth grants"
+target=""
 if grep -q "$PLACEHOLDER" "$CONFIG"; then
+  target="$PLACEHOLDER"
+else
+  cur_id="$(grep -oE '"id"[[:space:]]*:[[:space:]]*"[0-9a-f]{32}"' "$CONFIG" | grep -oE '[0-9a-f]{32}' | head -1)"
+  if [ -n "$cur_id" ]; then
+    kv_list="$(npx wrangler kv namespace list 2>/dev/null)" || kv_list=""
+    kv_rc=0
+    printf '%s' "$kv_list" | json_has id "$cur_id" || kv_rc=$?
+    case "$kv_rc" in
+      0) ;;
+      1)
+        echo "  $cur_id is not in this Cloudflare account."
+        # A new namespace starts empty, so everyone enrolled under the old id signs in again.
+        read -r -p "  Create a new OAUTH_KV here? [y/N] " yn
+        case "$yn" in
+          y|Y) target="$cur_id" ;;
+          *) die "Stopped: put this account's OAUTH_KV id in $CONFIG, or re-run and answer y." ;;
+        esac
+        ;;
+      *) echo "  warning: could not list KV namespaces, keeping the configured id" ;;
+    esac
+  fi
+fi
+if [ -n "$target" ]; then
   echo "  creating OAUTH_KV"
   out="$(npx wrangler kv namespace create OAUTH_KV 2>&1)"
   # Wrangler's output format has changed across versions, so pull the first
@@ -75,10 +111,10 @@ if grep -q "$PLACEHOLDER" "$CONFIG"; then
   kv_id="$(printf '%s' "$out" | grep -oE '[0-9a-f]{32}' | head -1)"
   if [ -z "$kv_id" ]; then
     printf '%s\n' "$out"
-    die "Could not read the namespace id from that output. Paste it into $CONFIG by hand, replacing $PLACEHOLDER."
+    die "Could not read the namespace id from that output. Paste it into $CONFIG by hand, replacing $target."
   fi
   cp "$CONFIG" "$CONFIG.bak"
-  sed -i "s/$PLACEHOLDER/$kv_id/" "$CONFIG"
+  sed -i "s/$target/$kv_id/" "$CONFIG"
   echo "  ok    created and written to $CONFIG ($kv_id)"
 else
   echo "  ok    already configured"
@@ -101,20 +137,33 @@ step "Team passphrase"
   # Set after deploying, not before: secret put needs the Worker to exist.
   # Until this lands the Worker refuses every enrolment, so the gap is safe.
 echo "  This gates the consent screen, so a stranger who finds the URL cannot enrol."
-read -r -p "  Enter one, or press Enter to generate: " pass
-pass="$(printf '%s' "$pass" | tr -d '\r\n\t')"
 generated=0
-if [ -z "$pass" ]; then
-  pass="$(openssl rand -base64 24 2>/dev/null | tr -d '\r\n')"
-  [ -z "$pass" ] && die "Could not generate a passphrase. Re-run and type one in."
-  generated=1
+set_pass=1
+if [ "$ROTATE" != "1" ]; then
+  sec_list="$(npx wrangler secret list 2>/dev/null)" || sec_list=""
+  sec_rc=0
+  printf '%s' "$sec_list" | json_has name ENROLL_PASSPHRASE || sec_rc=$?
+  case "$sec_rc" in
+    0) set_pass=0; echo "  ok    kept the existing passphrase (re-run with --rotate-passphrase to change it)" ;;
+    1) ;;
+    *) echo "  warning: could not check for an existing passphrase; pressing Enter below generates a new one" ;;
+  esac
 fi
-if printf '%s' "$pass" | npx wrangler secret put ENROLL_PASSPHRASE >/dev/null 2>&1; then
-  echo "  ok    stored as a Worker secret"
-else
-  echo "  Could not store it non-interactively. Run this yourself and re-run deploy.sh:"
-  echo "    npx wrangler secret put ENROLL_PASSPHRASE"
-  die "Stopped: the Worker refuses all enrolment until that secret exists."
+if [ "$set_pass" = "1" ]; then
+  read -r -p "  Enter one, or press Enter to generate: " pass
+  pass="$(printf '%s' "$pass" | tr -d '\r\n\t')"
+  if [ -z "$pass" ]; then
+    pass="$(openssl rand -base64 24 2>/dev/null | tr -d '\r\n')"
+    [ -z "$pass" ] && die "Could not generate a passphrase. Re-run and type one in."
+    generated=1
+  fi
+  if printf '%s' "$pass" | npx wrangler secret put ENROLL_PASSPHRASE >/dev/null 2>&1; then
+    echo "  ok    stored as a Worker secret"
+  else
+    echo "  Could not store it non-interactively. Run this yourself and re-run deploy.sh:"
+    echo "    npx wrangler secret put ENROLL_PASSPHRASE"
+    die "Stopped: the Worker refuses all enrolment until that secret exists."
+  fi
 fi
 
 # --- 5. Cloudflare Access token for OpenProject ------------------------------

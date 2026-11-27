@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.8.2 (2026-11-27)
+
+The Worker changes below apply once the Worker is redeployed.
+
+- **Security: Cloudflare Access headers stay on OpenProject.** A redirect from
+  OpenProject to another host used to carry the Access service-token headers
+  with it. Every OpenProject call in the Claude Code server, and
+  `download_attachment` in the Worker, now follows at most one redirect and
+  refuses or strips credentials when it leaves the OpenProject host.
+- **Ids are checked before they reach a URL.** `project_id` in the Claude Code
+  server, and every ticket, attachment, PR and issue id in the Worker, must be
+  a positive integer. The Worker also encodes the Gitea owner, repo and commit
+  sha. A value such as `../users` now fails with a clear message.
+- **`updated_until` works on its own.** `search_work_packages` ignored it unless
+  `updated_since` was also given. Both servers fixed.
+- **Search order is described correctly.** With no `sort`, results come back
+  most recently updated first. The tool description said newest created.
+- **Worker: non-English files read correctly.** `get_file_contents` decoded
+  file content as Latin-1, which garbled Arabic text. It now decodes UTF-8.
+- **Worker: smaller fixes.** The 4 MB attachment cap is enforced while the file
+  streams in, not after it is fully loaded. Gitea page size is limited to 50 to
+  match the server, so `hasMore` is right. A malformed request gets a proper
+  `Invalid Request` reply.
+- **Consent screen shows who is asking.** It lists the client id and the host
+  the sign-in is sent back to, and warns when that host is not Claude's.
+- **`deploy.sh` keeps the team passphrase on a re-run.** It used to ask every
+  time, and pressing Enter replaced it. Pass `--rotate-passphrase` to change it
+  on purpose. On a different Cloudflare account the script now offers to create
+  its own `OAUTH_KV` namespace.
+- **Installer and self tests.** `install.sh` no longer shows tokens as you type
+  them. `selftest.mjs` fails on a tool error it used to miss. The Worker self
+  test now checks a wrong `code_verifier` with a fresh code.
+- **`review-rules/` added.** The shared rule store and scripts that `/pr-review`
+  reads in the HR, SIS and Admin repos.
+- **Docs corrected** where they disagreed with the code: plugin and clone
+  routes in `USAGE.md` and `UPDATE.md`, the Worker secrets and requirements in
+  `remote/README.md`, and how to remove someone's access.
+
 ## 1.8.1 (2026-09-28)
 
 - **claude.ai is live.** The `ta3leem` connector is added to our claude.ai
@@ -56,7 +94,7 @@
 
 - **New: install as a Claude Code plugin.** The repository is now also a plugin
   marketplace. Teammates run `claude plugin marketplace add
-  sandiprv9898/ta3leem-mcp` and `claude plugin install ta3leem@ta3leem-mcp`,
+  ta3leem-tools/ta3leem-mcp` and `claude plugin install ta3leem@ta3leem-mcp`,
   with no clone to keep and no installer to run. Tokens are asked for through
   `/plugin configure` and kept in the system credential store. Updates arrive
   through Claude Code's plugin auto-update once it is enabled for the

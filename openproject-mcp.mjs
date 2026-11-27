@@ -70,15 +70,27 @@ async function opGet(path, params = {}) {
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
   }
-  const res = await fetch(url, {
+  const headers = {
+    Authorization: "Basic " + Buffer.from("apikey:" + API_KEY).toString("base64"),
+    Accept: "application/json",
+    ...cfHeaders(),
+  };
+  const get = (u) => fetch(u, {
     method: "GET", // read-only by construction
-    headers: {
-      Authorization: "Basic " + Buffer.from("apikey:" + API_KEY).toString("base64"),
-      Accept: "application/json",
-      ...cfHeaders(),
-    },
+    headers,
+    redirect: "manual",
     signal: AbortSignal.timeout(30000),
   });
+  let res = await get(url);
+  const next = redirectTarget(res, url);
+  if (next) {
+    // Credentials must never leave the OpenProject origin.
+    if (originOf(next) !== originOf(OP_URL)) {
+      throw new Error(`Refused redirect to ${new URL(next).host}: not the OpenProject host`);
+    }
+    await res.body?.cancel();
+    res = await get(next); // one hop only; a second redirect fails below
+  }
   const body = await res.text();
   if (!res.ok) throw new Error(`OpenProject API ${res.status}: ${body.slice(0, 300)}`);
   if (body.trimStart().startsWith("<")) {
@@ -140,6 +152,17 @@ function positiveId(v, label = "id") {
     throw new Error(`${label} must be a positive integer, got ${JSON.stringify(v)}`);
   }
   return n;
+}
+
+/** Absolute Location of a 3xx response, or null when it is not a redirect. */
+function redirectTarget(res, from) {
+  const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+  if (!location) return null;
+  try {
+    return new URL(location, from).href;
+  } catch {
+    throw new Error(`Invalid redirect URL: ${location}`);
+  }
 }
 
 function originOf(url) {
@@ -294,7 +317,7 @@ const TOOLS = {
   },
   search_work_packages: {
     description:
-      "Search work packages by free-text subject and/or filters. Returns newest first.",
+      "Search work packages by free-text subject and/or filters. Returns most recently updated first unless sort is set.",
     maxResultSizeChars: 200000,
     inputSchema: {
       type: "object",
@@ -307,7 +330,7 @@ const TOOLS = {
         updated_since: { type: "string", description: "Only WPs updated on/after this date (YYYY-MM-DD)" },
         updated_until: { type: "string", description: "Only WPs updated on/before this date (YYYY-MM-DD, inclusive). Default: today" },
         page_size: { type: "number", description: "Max results, default 20" },
-        sort: { type: "string", enum: ["newest", "oldest"], description: "Sort by createdAt. Default: newest" },
+        sort: { type: "string", enum: ["newest", "oldest"], description: "Sort by createdAt: newest or oldest. Default when omitted: most recently updated first" },
         offset: { type: "number", description: "1-based page number for pagination (use with page_size to page past the first batch)" },
       },
       additionalProperties: false,
@@ -324,17 +347,17 @@ const TOOLS = {
         if (!found.length) throw new Error(`No OpenProject user matches "${a.assignee_name}". Try find_user`);
         filters.push({ assignee: { operator: "=", values: [String(found[0].id)] } });
       }
-      if (a.updated_since) {
+      if (a.updated_since || a.updated_until) {
         // Server-TZ trap: "<>d" with today's date as upper bound EXCLUDES today's
         // updates. Always push the upper bound one day past the inclusive end date.
         const end = a.updated_until || ist(new Date().toISOString()).slice(0, 10).split("/").reverse().join("-");
         const d = new Date(end + "T00:00:00Z");
         d.setUTCDate(d.getUTCDate() + 1);
         const upper = d.toISOString().slice(0, 10);
-        filters.push({ updatedAt: { operator: "<>d", values: [a.updated_since, upper] } });
+        filters.push({ updatedAt: { operator: "<>d", values: [a.updated_since || "1970-01-01", upper] } });
       }
       const path = a.project_id
-        ? `/api/v3/projects/${a.project_id}/work_packages`
+        ? `/api/v3/projects/${positiveId(a.project_id, "project_id")}/work_packages`
         : "/api/v3/work_packages";
       const data = await opGet(path, {
         filters: JSON.stringify(filters),
@@ -464,14 +487,8 @@ const TOOLS = {
       });
 
       let res = await get(absoluteUrl);
-      const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-      if (location) {
-        let next;
-        try {
-          next = new URL(location, absoluteUrl).href;
-        } catch {
-          throw new Error(`Invalid redirect URL: ${location}`);
-        }
+      const next = redirectTarget(res, absoluteUrl);
+      if (next) {
         await res.body?.cancel();
         res = await get(next); // one hop only; a second redirect fails below
       }

@@ -204,16 +204,20 @@ Worth knowing before you trust an answer:
 | `install.sh` | One-time setup for the clone route. Safe to re-run whenever tokens change |
 | `scripts/fetch-gitea-mcp.sh` | Downloads and checksums the `gitea-mcp` build on macOS or ARM, for both routes |
 | `launch.sh` | What Claude Code actually runs. Starts a server; on the clone route it also checks for updates in the background |
-| `openproject-mcp.mjs` | Our OpenProject server. 7 read-only tools, zero npm dependencies |
+| `openproject-mcp.mjs` | Our OpenProject server. 7 tools, none of which write to OpenProject (`download_attachment` saves a local temp file), zero npm dependencies |
 | `gitea-mcp` | Upstream Gitea MCP v1.7.0, run with `-r` and a 13-tool read-only allowlist |
 | `bin/` | Created by the installer on macOS or ARM only: the matching `gitea-mcp` build, not committed |
 | `selftest.mjs` | Proves your tokens work before anything gets registered |
 | `skills/ta3leem-report/` | The report command: `/ta3leem:ta3leem-report` from the plugin, or `/ta3leem-report` copied into `~/.claude/skills` by `install.sh` |
-| `skills/pm/`, `skills/gitea/` | How Claude should read tickets and PRs (attachments first, PR comments instead of reviews, paging big diffs). Plugin route only, as `/ta3leem:pm` and `/ta3leem:gitea`; Claude also loads them on its own when you ask about a ticket or a PR |
+| `skills/pm/`, `skills/gitea/` | How Claude should read tickets and PRs (attachments first, PR comments instead of reviews, paging big diffs). On the plugin route they are `/ta3leem:pm` and `/ta3leem:gitea`; on the clone route the `launch.sh` self-update copies them into `~/.claude/skills`. Claude also loads them on its own when you ask about a ticket or a PR |
 | `USAGE.md` | Example prompts and the large-PR caveats |
 | `UPDATE.md` | How auto-update works, and the manual override |
 | `remote/` | Optional Cloudflare Worker for claude.ai, mobile and Cowork |
 | `VERSION`, `CHANGELOG.md` | What you have, and what changed |
+| `hooks/hooks.json` | Plugin SessionStart hook that runs `scripts/check-cf-session.sh` |
+| `scripts/check-cf-session.sh` | Warns at session start when the Cloudflare Access login for OpenProject has expired or expires within 2 hours |
+| `scripts/ci-smoke.mjs` | CI smoke test: starts one server through `launch.sh` with dummy credentials and checks its `tools/list` offline |
+| `.github/` | CI workflow (syntax checks, plugin validation, smoke test, Worker typecheck) and Dependabot config |
 
 ## Maintainer
 

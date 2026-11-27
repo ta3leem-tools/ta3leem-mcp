@@ -33,9 +33,8 @@ are written in the short form. Never curl the OpenProject API from Bash.
 ## Single ticket
 
 1. `get_work_package` for the id.
-2. `get_work_package_activities` for the id. The description is capped at 2000
-   characters, and the activities often carry the full acceptance criteria and
-   the decisions made later.
+2. `get_work_package_activities` for the id. The activities often carry the full
+   acceptance criteria and the decisions made later.
 3. `get_work_package_attachments` for the id. Download and read every `.txt`,
    `.log` and `.json` attachment (Sentry exports, error dumps, stack traces), and
    look at every screenshot. This step is mandatory. The subject or description is

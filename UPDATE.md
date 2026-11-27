@@ -2,6 +2,9 @@
 
 You do not have to do anything.
 
+Plugin users update through Claude Code's plugin auto-update and have no clone
+to pull, so the rest of this page is for the clone route.
+
 Both servers run out of this clone, and every time one starts it checks for
 updates in the background, at most once every 6 hours. New code takes effect the
 next time you start a Claude Code session. No pull, no reinstall, no
@@ -14,7 +17,9 @@ The check is deliberately cautious:
 - It uses `--ff-only`, so it will never create a merge commit.
 - It is skipped entirely if you have local edits in the clone, so your changes
   are never clobbered.
-- It also refreshes the `/ta3leem-report` command from the repo.
+- It also copies every skill in `skills/` (`pm`, `gitea` and `ta3leem-report`)
+  into `~/.claude/skills/<name>/`. A personal skill of the same name is
+  overwritten.
 
 ## If you want to update right now
 

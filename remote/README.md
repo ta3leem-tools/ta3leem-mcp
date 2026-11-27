@@ -35,10 +35,13 @@ token. So they are only decryptable while you hold a live token, they are never
 readable by another user, and every upstream request is attributed to the real
 human.
 
-The Worker's own secrets hold one thing only: a Cloudflare Access service token,
-which gets past the Access edge sitting in front of both `pm.ta3leem.dev` and
-`gitea.ta3leem.dev`. That is reachability, not identity. What you can see is
-still decided by your own API key.
+The Worker's own secrets hold the team passphrase (`ENROLL_PASSPHRASE`) and what
+gets past the Cloudflare Access edge in front of `pm.ta3leem.dev`: either a
+service token (`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`) or a daily
+session token (`CF_ACCESS_TOKEN_OPENPROJECT`). The code also reads
+`CF_ACCESS_TOKEN_GITEA`, but `gitea.ta3leem.dev` is not an Access application, so
+it normally stays unset. The Access credentials are reachability, not identity.
+What you can see is still decided by your own API key.
 
 A consent screen on a public URL would otherwise let any stranger who finds the
 URL start enrolling, so it is gated by a shared team passphrase before it will
@@ -50,6 +53,8 @@ even check your credentials.
 |---|---|
 | Cloudflare account | A free one of your own, for hosting the Worker. Separate from whoever administers `ta3leem.dev`. |
 | Node 22+ and `npx` | wrangler refuses to start on anything older. Check with `node -v`. |
+| `cloudflared` | `deploy.sh` checks for it, and `refresh-access-token.sh` uses it to mint the Access token. |
+| `python3` | `refresh-access-token.sh` only. |
 | A way past Cloudflare Access, for OpenProject only | Two options, below. |
 
 Your Worker needs no inbound firewall work. Workers are public by default and
@@ -124,20 +129,32 @@ npx wrangler login     # opens a browser, click Allow. Creates a free account if
 ./deploy.sh
 ```
 
-`deploy.sh` prints the passphrase once at the end. To change it later, or to read
-back one that was rotated:
+If you let `deploy.sh` generate the passphrase, it prints it once at the end and
+stores it nowhere else, so save it then. It cannot be read back from Cloudflare.
+To change it later:
 
 ```bash
 cd remote
-cat .passphrase                                  # mode 600, gitignored
-npx wrangler secret put ENROLL_PASSPHRASE        # set a new one
+./deploy.sh --rotate-passphrase                  # asks for a new one, or generates it
+npx wrangler secret put ENROLL_PASSPHRASE        # or set it directly
 ```
+
+People who are already connected stay connected after a rotation. The passphrase
+only gates new sign-ins.
 
 `deploy.sh` does the rest: installs dependencies, creates the `OAUTH_KV`
 namespace and writes its id into `wrangler.jsonc`, stores the team passphrase
 (generating one if you just press Enter), deploys, pushes the Access token, then
-runs the full selftest against the live URL. It prints your connector URL and
-the passphrase at the end. Safe to re-run, it skips whatever is already done.
+runs the part of the selftest that needs no credentials against the live URL. It
+prints your connector URL at the end, and the passphrase if it generated one.
+
+Safe to re-run, it skips whatever is already done. A passphrase that is already
+set is kept unless you pass `--rotate-passphrase`. If the script cannot check
+whether one exists, it says so and asks as on a first run.
+
+`wrangler.jsonc` carries the `OAUTH_KV` id of our own deployment. On a different
+Cloudflare account `deploy.sh` notices the id is not yours and offers to create a
+namespace there and write its id into the file.
 
 `wrangler login` is the one step that cannot be scripted. On a headless machine,
 create an API token instead and `export CLOUDFLARE_API_TOKEN=...` before running
@@ -201,7 +218,9 @@ passphrase, a bad `code_verifier`, and an unknown tool name.
 4. Click through, and the Worker's consent screen asks for the team passphrase
    and your two tokens. Both are checked against the live APIs before anything
    is stored, so a wrong key fails immediately with a real message rather than
-   enrolling a broken connection.
+   enrolling a broken connection. The screen names the app that is asking and
+   the host the sign-in is sent back to. If that host is not Claude's, it shows
+   a warning: stop there unless you started the sign-in yourself.
 
 The same connector then works in the mobile apps and Cowork, since they share
 one account.
@@ -267,6 +286,21 @@ Run `./refresh-access-token.sh`.
   lapsed, not that the Worker broke.
 - **Authentication settings cannot be edited after a connector is added.** To
   change them, remove the connector and add it again.
+- **Sign-up and enrolment are not rate limited.** Client registration is open,
+  as the hosted Claude clients require, and the passphrase form has no lockout.
+  Use a long generated passphrase rather than a short typed one.
+- **Removing someone is manual.** Deactivating their OpenProject and Gitea
+  accounts stops every call at once. Someone who keeps those accounts stays
+  connected until their sign-in expires, and changing the passphrase does not
+  end it. To end it now, delete their keys from `OAUTH_KV`, where `<id>` is
+  their OpenProject user id:
+
+  ```bash
+  cd remote
+  npx wrangler kv key list --binding OAUTH_KV --remote --prefix "grant:op-<id>:"
+  npx wrangler kv key list --binding OAUTH_KV --remote --prefix "token:op-<id>:"
+  npx wrangler kv key delete --binding OAUTH_KV --remote "<each key listed>"
+  ```
 
 ## What is in here
 

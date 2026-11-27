@@ -209,6 +209,42 @@ async function giteaGetText(ctx: ToolCtx, path: string): Promise<string> {
   return bodyText;
 }
 
+/** Positive-integer id check shared by both tool files (gitea.ts imports only types.ts, so no cycle). */
+export function posInt(value: unknown, name: string): number {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0) {
+    throw new Error(`Invalid ${name}: must be a positive integer`);
+  }
+  return n;
+}
+
+/** Streams the body and returns null as soon as it exceeds maxBytes. */
+export async function readBytesCapped(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  if (!res.body) { return new Uint8Array(0); }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) { break; }
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.byteLength; }
+  return out;
+}
+
+/** Owner/repo prefix with both segments percent-encoded. */
+function repoPath(args: Record<string, any>): string {
+  return `/api/v1/repos/${encodeURIComponent(String(args.owner))}/${encodeURIComponent(String(args.repo))}`;
+}
+
 /** Reads at most MAX_TEXT_BYTES, appending a marker when the body was longer. */
 async function readCapped(res: Response): Promise<string> {
   if (!res.body) { return ""; }
@@ -318,11 +354,12 @@ const repoParams = {
 
 const pageParams = {
   page: { type: "integer", description: "Page number, 1-based. Defaults to 1." },
-  limit: { type: "integer", description: "Page size. Defaults to 20." },
+  limit: { type: "integer", description: "Page size, 1 to 50 (max 50). Defaults to 20." },
 } as const;
 
 function pg(args: Record<string, any>): { page: number; limit: number } {
-  return { page: Number(args.page) || 1, limit: Number(args.limit) || 20 };
+  // Gitea clamps page size server-side (default max 50); match it so hasMore stays truthful.
+  return { page: Number(args.page) || 1, limit: Math.min(50, Math.max(1, Math.trunc(Number(args.limit)) || 20)) };
 }
 
 export const giteaTools: Tool[] = [
@@ -415,7 +452,7 @@ export const giteaTools: Tool[] = [
     annotations: READ_ONLY,
     async run(args, ctx) {
       const { page, limit } = pg(args);
-      const pulls = (await giteaGet(ctx, `/api/v1/repos/${args.owner}/${args.repo}/pulls`, {
+      const pulls = (await giteaGet(ctx, `${repoPath(args)}/pulls`, {
         state: args.state,
         page,
         limit,
@@ -442,18 +479,19 @@ export const giteaTools: Tool[] = [
     },
     annotations: READ_ONLY,
     async run(args, ctx) {
-      const base = `/api/v1/repos/${args.owner}/${args.repo}`;
+      const base = repoPath(args);
+      const index = posInt(args.index, "index");
       if (args.action === "get") {
-        const pull = (await giteaGet(ctx, `${base}/pulls/${args.index}`)) as GiteaPull;
+        const pull = (await giteaGet(ctx, `${base}/pulls/${index}`)) as GiteaPull;
         return trimPull(pull);
       }
       if (args.action === "get_diff") {
-        const diff = await giteaGetText(ctx, `${base}/pulls/${args.index}.diff`);
+        const diff = await giteaGetText(ctx, `${base}/pulls/${index}.diff`);
         return { diff };
       }
       if (args.action === "list_files") {
         const { page, limit } = pg(args);
-        const files = (await giteaGet(ctx, `${base}/pulls/${args.index}/files`, { page, limit })) as GiteaChangedFile[];
+        const files = (await giteaGet(ctx, `${base}/pulls/${index}/files`, { page, limit })) as GiteaChangedFile[];
         return { ...pageInfo(page, limit, files.length), files: files.map(trimChangedFile) };
       }
       if (args.action === "get_comments") {
@@ -461,7 +499,7 @@ export const giteaTools: Tool[] = [
         // /pulls/{index}/reviews endpoint, which comes back near-empty here. A PR shares
         // its numbering with the issues endpoint, so /issues/{index}/comments is correct.
         const { page, limit } = pg(args);
-        const comments = (await giteaGet(ctx, `${base}/issues/${args.index}/comments`, { page, limit })) as GiteaComment[];
+        const comments = (await giteaGet(ctx, `${base}/issues/${index}/comments`, { page, limit })) as GiteaComment[];
         return { ...pageInfo(page, limit, comments.length), comments: comments.map(trimComment) };
       }
       throw new Error(`Unknown action: ${args.action}`);
@@ -487,7 +525,7 @@ export const giteaTools: Tool[] = [
     annotations: READ_ONLY,
     async run(args, ctx) {
       const { page, limit } = pg(args);
-      const issues = (await giteaGet(ctx, `/api/v1/repos/${args.owner}/${args.repo}/issues`, {
+      const issues = (await giteaGet(ctx, `${repoPath(args)}/issues`, {
         state: args.state,
         q: args.q,
         labels: args.labels,
@@ -518,14 +556,15 @@ export const giteaTools: Tool[] = [
     },
     annotations: READ_ONLY,
     async run(args, ctx) {
-      const base = `/api/v1/repos/${args.owner}/${args.repo}`;
+      const base = repoPath(args);
+      const index = posInt(args.index, "index");
       if (args.action === "get") {
-        const issue = (await giteaGet(ctx, `${base}/issues/${args.index}`)) as GiteaIssue;
+        const issue = (await giteaGet(ctx, `${base}/issues/${index}`)) as GiteaIssue;
         return { ...trimIssue(issue), body: issue.body ?? null };
       }
       if (args.action === "get_comments") {
         const { page, limit } = pg(args);
-        const comments = (await giteaGet(ctx, `${base}/issues/${args.index}/comments`, { page, limit })) as GiteaComment[];
+        const comments = (await giteaGet(ctx, `${base}/issues/${index}/comments`, { page, limit })) as GiteaComment[];
         return { ...pageInfo(page, limit, comments.length), comments: comments.map(trimComment) };
       }
       throw new Error(`Unknown action: ${args.action}`);
@@ -582,7 +621,7 @@ export const giteaTools: Tool[] = [
         .split("/")
         .map(encodeURIComponent)
         .join("/");
-      const entry = await giteaGet(ctx, `/api/v1/repos/${args.owner}/${args.repo}/contents/${encodedPath}`, { ref: args.ref });
+      const entry = await giteaGet(ctx, `${repoPath(args)}/contents/${encodedPath}`, { ref: args.ref });
       if (Array.isArray(entry)) {
         return {
           type: "dir",
@@ -591,7 +630,9 @@ export const giteaTools: Tool[] = [
       }
       const file = entry as GiteaContentsEntry;
       // Content comes back base64 from Gitea; decode to text here so callers don't each reimplement it.
-      const text = file.encoding === "base64" && file.content ? atob(file.content) : (file.content ?? null);
+      const text = file.encoding === "base64" && file.content
+        ? new TextDecoder().decode(Uint8Array.from(atob(file.content), (c) => c.charCodeAt(0)))
+        : (file.content ?? null);
       return {
         type: "file",
         name: file.name,
@@ -617,7 +658,7 @@ export const giteaTools: Tool[] = [
     annotations: READ_ONLY,
     async run(args, ctx) {
       const { page, limit } = pg(args);
-      const branches = (await giteaGet(ctx, `/api/v1/repos/${args.owner}/${args.repo}/branches`, { page, limit })) as GiteaBranch[];
+      const branches = (await giteaGet(ctx, `${repoPath(args)}/branches`, { page, limit })) as GiteaBranch[];
       return {
         ...pageInfo(page, limit, branches.length),
         branches: branches.map((b) => ({
@@ -648,7 +689,7 @@ export const giteaTools: Tool[] = [
     annotations: READ_ONLY,
     async run(args, ctx) {
       const { page, limit } = pg(args);
-      const commits = (await giteaGet(ctx, `/api/v1/repos/${args.owner}/${args.repo}/commits`, {
+      const commits = (await giteaGet(ctx, `${repoPath(args)}/commits`, {
         sha: args.sha,
         path: args.path,
         page,
@@ -681,7 +722,7 @@ export const giteaTools: Tool[] = [
     },
     annotations: READ_ONLY,
     async run(args, ctx) {
-      const commit = (await giteaGet(ctx, `/api/v1/repos/${args.owner}/${args.repo}/git/commits/${args.sha}`)) as GiteaGitCommit;
+      const commit = (await giteaGet(ctx, `${repoPath(args)}/git/commits/${encodeURIComponent(String(args.sha))}`)) as GiteaGitCommit;
       return {
         sha: commit.sha,
         message: commit.commit?.message ?? null,
