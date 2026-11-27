@@ -1,0 +1,32 @@
+{"ref": "sis#1694", "claim": "Inside/outside supervisor icon is wrong for about a third of", "verdict": "missed", "ours": ""}
+{"ref": "sis#1694", "claim": "Need tests for same department, sibling department, other co", "verdict": "missed", "ours": ""}
+{"ref": "sis#1694", "claim": "Two helpers are never called, and supervisorNamesWithOrgInfo", "verdict": "missed", "ours": ""}
+{"ref": "sis#1694", "claim": "A research status without a parent stage is coloured blue in", "verdict": "missed", "ours": ""}
+{"ref": "sis#1685", "claim": "Adding row Id to the fingerprint for shared rows lets real d", "verdict": "missed", "ours": ""}
+{"ref": "sis#1685", "claim": "A lecturer teaching one 2h shared session to two divisions n", "verdict": "missed", "ours": ""}
+{"ref": "sis#1685", "claim": "Add a teaching-load test: shared pair in two divisions count", "verdict": "missed", "ours": ""}
+{"ref": "hr#539", "claim": "A deactivated privilege still blocks the transfer; no is_act", "verdict": "dropped", "ours": "088999"}
+{"ref": "hr#539", "claim": "Origin-side Approve blocks at the routing step although the ", "verdict": "missed", "ours": ""}
+{"ref": "hr#539", "claim": "Gate fails open when the employee cannot be resolved (null s", "verdict": "dropped", "ours": "69fecb"}
+{"ref": "hr#539", "claim": "Dependency check runs before the row lock and status guard, ", "verdict": "caught", "ours": "13b038"}
+{"ref": "hr#527", "claim": "None of four fixes has a test; no check that table path and ", "verdict": "caught", "ours": "b2aaee"}
+{"ref": "hr#527", "claim": "Half-populated grade/stage renders \"Degree / -\" in a shared ", "verdict": "caught", "ours": "fb74c8"}
+{"ref": "hr#522", "claim": "`TransferScope !== Internal` treats a null scope as non-inte", "verdict": "dropped", "ours": "088cd6"}
+{"ref": "hr#522", "claim": "A deactivated privilege blocks the transfer forever; is_acti", "verdict": "dropped", "ours": "088999"}
+{"ref": "hr#522", "claim": "Origin-side Approve blocks too early; employee loses access ", "verdict": "missed", "ours": ""}
+{"ref": "hr#522", "claim": "Two implementations of one predicate; modal and server gate ", "verdict": "missed", "ours": ""}
+{"ref": "hr#522", "claim": "Gate fails open when the employee relation resolves to null.", "verdict": "dropped", "ours": "69fecb"}
+{"ref": "hr#522", "claim": "Half-built value object hardcodes systemAssociations: [] so ", "verdict": "missed", "ours": ""}
+{"ref": "hr#522", "claim": "Dependency check runs before the row lock and status-conditi", "verdict": "caught", "ours": "13b038"}
+{"ref": "hr#522", "claim": "Swapping to the deletion checker drops the SIS warning for e", "verdict": "caught", "ours": "9096fb"}
+{"ref": "hr#520", "claim": "Fix covers 11 of 35 exports; 24 stay unguarded, including In", "verdict": "dropped", "ours": "024a37"}
+{"ref": "hr#520", "claim": "A global value binder (published config pointing at a Guarde", "verdict": "caught", "ours": "573901"}
+{"ref": "hr#520", "claim": "Guard tests value[0] so a payload prefixed with tab, CR or s", "verdict": "dropped", "ours": "139b6a"}
+{"ref": "hr#520", "claim": "No test covers the new guard that quote-prefixes = + - @.", "verdict": "missed", "ours": ""}
+{"ref": "hr#518", "claim": "A transient S3 error is cached as \"file missing\" for 10 minu", "verdict": "missed", "ours": ""}
+{"ref": "hr#518", "claim": "Preview modal now renders a collapsed viewer (open: false) s", "verdict": "missed", "ours": ""}
+{"ref": "hr#518", "claim": "Preview URL TTL halves from 30 to 15 minutes, so returning u", "verdict": "missed", "ours": ""}
+{"ref": "hr#518", "claim": "Downloads save under the random storage file_name instead of", "verdict": "missed", "ours": ""}
+{"ref": "hr#518", "claim": "Content-Disposition is built from the user-supplied filename", "verdict": "missed", "ours": ""}
+{"ref": "hr#518", "claim": "Download navigates the current window via window.location.hr", "verdict": "missed", "ours": ""}
+{"ref": "hr#518", "claim": "Three different existence-check policies; descriptor() still", "verdict": "caught", "ours": "5d3bcd"}
