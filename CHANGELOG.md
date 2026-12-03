@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **`deploy.sh` no longer replaces the passphrase when it cannot check it.**
+  If `wrangler secret list` failed, the script warned and then asked for a
+  passphrase, and pressing Enter generated a new one, which locked out everyone
+  enrolling with the old one. It now stops and leaves the passphrase as it is.
+  Re-run, or pass `--rotate-passphrase` to replace it on purpose.
+- **Access token docs corrected.** `remote/README.md` and
+  `refresh-access-token.sh` now say that the token expires with the browser's
+  Access session, that cron cannot renew it after that, and how to force a
+  fresh session when the login hands back the old token.
+
 ## 1.8.2 (2026-11-27)
 
 The Worker changes below apply once the Worker is redeployed.

@@ -14,6 +14,8 @@
 #
 # Suggested cron, every morning at 09:30:
 #   30 9 * * * cd /path/to/ta3leem-mcp/remote && ./refresh-access-token.sh >> /tmp/ta3leem-token.log 2>&1
+# Cron cannot sign in: once the Access session ends (24h after the last browser
+# sign-in) this fails until someone logs in again. See remote/README.md.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE" || exit 1
