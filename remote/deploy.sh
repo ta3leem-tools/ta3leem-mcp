@@ -146,7 +146,7 @@ if [ "$ROTATE" != "1" ]; then
   case "$sec_rc" in
     0) set_pass=0; echo "  ok    kept the existing passphrase (re-run with --rotate-passphrase to change it)" ;;
     1) ;;
-    *) echo "  warning: could not check for an existing passphrase; pressing Enter below generates a new one" ;;
+    *) die "Could not check for an existing passphrase, so it was left unchanged. Re-run, or pass --rotate-passphrase to replace it on purpose." ;;
   esac
 fi
 if [ "$set_pass" = "1" ]; then

@@ -20,15 +20,7 @@ async function opGet(
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && v !== "") { url.searchParams.set(k, String(v)); }
   }
-  const res = await fetch(url.toString(), {
-    method: "GET", // read-only by construction
-    headers: {
-      Authorization: "Basic " + b64("apikey:" + ctx.openprojectKey),
-      Accept: "application/json",
-      ...ctx.openprojectAccessHeaders,
-    },
-    signal: AbortSignal.timeout(30000),
-  });
+  const res = await opFetch(ctx, url.toString(), 30000, "application/json");
   const body = await res.text();
   if (!res.ok) {
     throw new Error(`OpenProject API ${res.status}: ${body.slice(0, 300)}`);
@@ -147,6 +139,27 @@ function sameOrigin(a: string, b: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** GET that follows one redirect by hand, so credentials only ever go to the OpenProject origin. */
+async function opFetch(ctx: ToolCtx, url: string, timeoutMs: number, accept?: string): Promise<Response> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const get = (target: string) => fetch(target, {
+    method: "GET", // read-only by construction
+    headers: {
+      ...(accept ? { Accept: accept } : {}),
+      ...(sameOrigin(target, ctx.openprojectUrl)
+        ? { Authorization: "Basic " + b64("apikey:" + ctx.openprojectKey), ...ctx.openprojectAccessHeaders }
+        : {}),
+    },
+    redirect: "manual",
+    signal,
+  });
+  const res = await get(url);
+  const location = res.headers.get("location");
+  if (res.status < 300 || res.status >= 400 || !location) { return res; }
+  await res.body?.cancel();
+  return get(new URL(location, url).toString());
 }
 
 /** btoa cannot take a whole megabyte at once, so walk the bytes in chunks. */
@@ -398,29 +411,7 @@ export const openprojectTools: Tool[] = [
       // pm.ta3leem.devil.com, pm.ta3leem.dev.evil.com and pm.ta3leem.dev@evil.com,
       // any of which would receive this user's API key and the Access token.
       // Genuine external object storage correctly falls outside and gets no headers.
-      const isSameHost = sameOrigin(absoluteUrl, ctx.openprojectUrl);
-      const headers: Record<string, string> = isSameHost
-        ? {
-            Authorization: "Basic " + b64("apikey:" + ctx.openprojectKey),
-            ...ctx.openprojectAccessHeaders,
-          }
-        : {};
-
-      // Redirects are followed by hand (one hop) so credentials never reach another origin.
-      const signal = AbortSignal.timeout(60000);
-      let res = await fetch(absoluteUrl, { method: "GET", headers, redirect: "manual", signal });
-      const location = res.headers.get("location");
-      if (res.status >= 300 && res.status < 400 && location) {
-        await res.body?.cancel();
-        const next = new URL(location, absoluteUrl).toString();
-        const nextHeaders: Record<string, string> = sameOrigin(next, ctx.openprojectUrl)
-          ? {
-              Authorization: "Basic " + b64("apikey:" + ctx.openprojectKey),
-              ...ctx.openprojectAccessHeaders,
-            }
-          : {};
-        res = await fetch(next, { method: "GET", headers: nextHeaders, redirect: "manual", signal });
-      }
+      const res = await opFetch(ctx, absoluteUrl, 60000);
       if (!res.ok) {
         const body = await res.text();
         throw new Error(`Download failed ${res.status}: ${body.slice(0, 300)}`);

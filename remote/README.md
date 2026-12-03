@@ -106,11 +106,21 @@ rm ~/.cloudflared/pm.ta3leem.dev-*-token
 cloudflared access login https://pm.ta3leem.dev
 ```
 
+The browser keeps its own Access session too, and the login above reuses it
+without asking. If the new token still shows the old expiry, sign out at
+`https://pm.ta3leem.dev/cdn-cgi/access/logout` first, then log in again.
+
 Cron it if you want it to stop being a chore:
 
 ```
 30 9 * * * cd /path/to/ta3leem-mcp/remote && ./refresh-access-token.sh >> /tmp/ta3leem-token.log 2>&1
 ```
+
+Cron can only push a token that exists. The token expires with the Access
+session, 24 hours after the last browser sign-in, and from then on the script
+fails with `No Access session` until someone signs in again. A daily cron can
+leave OpenProject down for most of a day after that, so check the log, or run
+the script more often.
 
 The Worker prefers a service token whenever both are present, so moving from B
 to A later means setting the two secrets and deleting the cron job. Nothing else
